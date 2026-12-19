@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -38,12 +38,36 @@ export default function Header({ onOpenCart, onOpenAuth, onOpenProfile }: Header
     totalCartItemCount,
     isLoggedIn,
     user,
+    products,
+    vendors,
+    categories,
+    recentSearches,
+    addRecentSearch,
+    clearRecentSearches,
   } = useCart();
 
   const [showLocationModal, setShowLocationModal] = useState(false);
   const [showRealMapPicker, setShowRealMapPicker] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedQuery, setDebouncedQuery] = useState('');
+  const [showSearchDropdown, setShowSearchDropdown] = useState(false);
+  const searchContainerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedQuery(searchQuery.trim()), 250);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
+
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (searchContainerRef.current && !searchContainerRef.current.contains(e.target as Node)) {
+        setShowSearchDropdown(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
   const [manualLocationQuery, setManualLocationQuery] = useState('');
   const [isDetectingLocation, setIsDetectingLocation] = useState(false);
   const [locationStatus, setLocationStatus] = useState<string | null>(null);
@@ -117,9 +141,22 @@ export default function Header({ onOpenCart, onOpenAuth, onOpenProfile }: Header
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (searchQuery.trim()) {
+      addRecentSearch(searchQuery.trim());
+      setShowSearchDropdown(false);
       router.push(`/shops?q=${encodeURIComponent(searchQuery.trim())}`);
     }
   };
+
+  const qLower = debouncedQuery.toLowerCase();
+  const matchedProducts = qLower
+    ? products.filter((p) => p.name.toLowerCase().includes(qLower) || p.category.toLowerCase().includes(qLower)).slice(0, 4)
+    : [];
+  const matchedVendors = qLower
+    ? vendors.filter((v) => v.name.toLowerCase().includes(qLower) || v.category.toLowerCase().includes(qLower)).slice(0, 2)
+    : [];
+  const matchedCategories = qLower
+    ? categories.filter((c: any) => (c.name || '').toLowerCase().includes(qLower)).slice(0, 2)
+    : [];
 
   return (
     <>
@@ -176,19 +213,127 @@ export default function Header({ onOpenCart, onOpenAuth, onOpenProfile }: Header
           </div>
 
           {/* Quick Search Bar (Desktop) */}
-          <form
-            onSubmit={handleSearchSubmit}
-            className="hidden lg:flex flex-1 max-w-md mx-4 relative"
-          >
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search farm fresh milk, tomatoes, sourdough, local stores..."
-              className="w-full pl-10 pr-4 py-2.5 bg-white text-xs font-medium text-[#302B28] placeholder-[#6B5145]/70 rounded-full border border-[#F1E6DC] focus:outline-none focus:border-[#D97A5B] focus:ring-1 focus:ring-[#D97A5B] transition shadow-xs"
-            />
-            <Search className="w-4 h-4 text-[#6B5145] absolute left-3.5 top-1/2 -translate-y-1/2" />
-          </form>
+          <div ref={searchContainerRef} className="hidden lg:flex flex-1 max-w-md mx-4 relative">
+            <form onSubmit={handleSearchSubmit} className="w-full relative">
+              <input
+                type="text"
+                value={searchQuery}
+                onFocus={() => setShowSearchDropdown(true)}
+                onChange={(e) => {
+                  setSearchQuery(e.target.value);
+                  setShowSearchDropdown(true);
+                }}
+                placeholder="Search farm fresh milk, tomatoes, sourdough, local stores..."
+                className="w-full pl-10 pr-4 py-2.5 bg-white text-xs font-medium text-[#302B28] placeholder-[#6B5145]/70 rounded-full border border-[#F1E6DC] focus:outline-none focus:border-[#D97A5B] focus:ring-1 focus:ring-[#D97A5B] transition shadow-xs"
+              />
+              <Search className="w-4 h-4 text-[#6B5145] absolute left-3.5 top-1/2 -translate-y-1/2" />
+            </form>
+
+            {showSearchDropdown && (
+              <div className="absolute top-full left-0 right-0 mt-2 bg-white rounded-2xl border border-[#F1E6DC] shadow-xl z-50 overflow-hidden max-h-96 overflow-y-auto p-3 space-y-3">
+                {!qLower ? (
+                  <>
+                    {recentSearches.length > 0 && (
+                      <div>
+                        <div className="flex items-center justify-between px-2 mb-1.5">
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-[#6B5145]">Recent Searches</span>
+                          <button type="button" onClick={clearRecentSearches} className="text-[10px] font-bold text-[#D97A5B] hover:underline cursor-pointer">Clear</button>
+                        </div>
+                        <div className="flex flex-wrap gap-1.5 px-2">
+                          {recentSearches.map((term) => (
+                            <button
+                              key={term}
+                              type="button"
+                              onClick={() => {
+                                setSearchQuery(term);
+                                setShowSearchDropdown(false);
+                                router.push(`/shops?q=${encodeURIComponent(term)}`);
+                              }}
+                              className="text-xs px-2.5 py-1 rounded-full bg-[#FAF5F0] hover:bg-[#F1E6DC] text-[#302B28] font-medium border border-[#F1E6DC] cursor-pointer"
+                            >
+                              {term}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                    <div>
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-[#6B5145] px-2 block mb-1.5">Trending Near You</span>
+                      <div className="flex flex-wrap gap-1.5 px-2">
+                        {['Milk', 'Sourdough', 'Eggs', 'Tomatoes'].map((term) => (
+                          <button
+                            key={term}
+                            type="button"
+                            onClick={() => {
+                              addRecentSearch(term);
+                              setSearchQuery(term);
+                              setShowSearchDropdown(false);
+                              router.push(`/shops?q=${encodeURIComponent(term)}`);
+                            }}
+                            className="text-xs px-2.5 py-1 rounded-full bg-[#FAF5F0] hover:bg-[#D97A5B]/10 text-[#D97A5B] font-semibold border border-[#D97A5B]/20 cursor-pointer"
+                          >
+                            {term}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    {matchedProducts.length === 0 && matchedVendors.length === 0 && matchedCategories.length === 0 ? (
+                      <div className="text-center py-4 text-xs text-[#6B5145]">
+                        No matches for &ldquo;{debouncedQuery}&rdquo;. Try searching for Milk, Bread, or Vegetables.
+                      </div>
+                    ) : (
+                      <>
+                        {matchedProducts.length > 0 && (
+                          <div>
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-[#6B5145] px-2 block mb-1">Products</span>
+                            {matchedProducts.map((p) => (
+                              <Link
+                                key={p.id}
+                                href={`/product/${p.slug}`}
+                                onClick={() => {
+                                  addRecentSearch(p.name);
+                                  setShowSearchDropdown(false);
+                                }}
+                                className="flex items-center justify-between px-2 py-2 rounded-xl hover:bg-[#FAF5F0] transition"
+                              >
+                                <div className="flex items-center gap-2.5 min-w-0">
+                                  <img src={p.image} alt={p.name} className="w-8 h-8 rounded-lg object-cover bg-[#FAF5F0] shrink-0" />
+                                  <div className="truncate">
+                                    <p className="text-xs font-bold text-[#302B28] truncate">{p.name}</p>
+                                    <p className="text-[10px] text-[#6B5145] truncate">{p.vendorName}</p>
+                                  </div>
+                                </div>
+                                <span className="text-xs font-extrabold text-[#302B28] shrink-0 ml-2">₹{p.variants[0]?.price}</span>
+                              </Link>
+                            ))}
+                          </div>
+                        )}
+                        {matchedVendors.length > 0 && (
+                          <div>
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-[#6B5145] px-2 block mb-1">Local Stores</span>
+                            {matchedVendors.map((v) => (
+                              <Link
+                                key={v.id}
+                                href={`/store/${v.slug}`}
+                                onClick={() => setShowSearchDropdown(false)}
+                                className="flex items-center justify-between px-2 py-2 rounded-xl hover:bg-[#FAF5F0] transition text-xs font-bold text-[#302B28]"
+                              >
+                                <span>{v.name}</span>
+                                <span className="text-[10px] text-[#D97A5B] font-semibold">{v.deliveryTime}</span>
+                              </Link>
+                            ))}
+                          </div>
+                        )}
+                      </>
+                    )}
+                  </>
+                )}
+              </div>
+            )}
+          </div>
 
           {/* Nav Links & Actions */}
           <div className="flex items-center gap-2 sm:gap-4 shrink-0">

@@ -5,7 +5,7 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { Product, ProductVariant } from '@/types';
 import { useCart } from '@/context/CartContext';
-import { Plus, Minus, Check, Star, Repeat } from 'lucide-react';
+import { Plus, Minus, Star, Heart } from 'lucide-react';
 
 interface ProductCardProps {
   product: Product;
@@ -13,10 +13,16 @@ interface ProductCardProps {
 }
 
 export default function ProductCard({ product, onOpenRecurringModal }: ProductCardProps) {
-  const { cartItems, addToCart, updateQuantity } = useCart();
+  const { cartItems, addToCart, updateQuantity, isWishlisted, toggleWishlist } = useCart();
   const [selectedVariant, setSelectedVariant] = useState<ProductVariant>(
     product.variants.find((v) => v.id === product.defaultVariantId) || product.variants[0]
   );
+
+  const wishlisted = isWishlisted(product.id);
+  const discountPercent =
+    selectedVariant.originalPrice && selectedVariant.originalPrice > selectedVariant.price
+      ? Math.round(((selectedVariant.originalPrice - selectedVariant.price) / selectedVariant.originalPrice) * 100)
+      : 0;
 
   const cartItem = cartItems.find(
     (item) => item.product.id === product.id && item.variant.id === selectedVariant.id
@@ -45,6 +51,11 @@ export default function ProductCard({ product, onOpenRecurringModal }: ProductCa
     <div className="group bg-white rounded-3xl p-3.5 sm:p-4 border border-[#F1E6DC] hover:border-[#D97A5B]/40 hover:shadow-lg transition-all duration-200 flex flex-col justify-between relative">
       {/* Badges */}
       <div className="absolute top-5 left-5 z-10 flex flex-col gap-1 items-start">
+        {discountPercent > 0 && (
+          <span className="bg-[#D97A5B] text-white text-[10px] font-extrabold px-2 py-0.5 rounded-full shadow-xs">
+            {discountPercent}% OFF
+          </span>
+        )}
         {product.badge && (
           <span className="bg-[#FAF5F0]/95 backdrop-blur-xs text-[#6B5145] text-[10px] font-bold px-2.5 py-1 rounded-full uppercase tracking-wider border border-[#F1E6DC] shadow-xs">
             {product.badge}
@@ -56,6 +67,20 @@ export default function ProductCard({ product, onOpenRecurringModal }: ProductCa
           </span>
         )}
       </div>
+
+      {/* Wishlist Heart Button */}
+      <button
+        type="button"
+        onClick={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          toggleWishlist(product.id);
+        }}
+        aria-label={wishlisted ? 'Remove from favourites' : 'Save to favourites'}
+        className="absolute top-5 right-5 z-10 w-8 h-8 rounded-full bg-white/90 backdrop-blur-xs border border-[#F1E6DC] flex items-center justify-center shadow-xs hover:scale-105 transition cursor-pointer"
+      >
+        <Heart className={`w-4 h-4 ${wishlisted ? 'fill-[#D97A5B] text-[#D97A5B]' : 'text-[#6B5145]'}`} />
+      </button>
 
       {/* Image and link */}
       <div>
@@ -137,7 +162,11 @@ export default function ProductCard({ product, onOpenRecurringModal }: ProductCa
 
         {/* Zepto-Style Stepper / Add Button */}
         <div>
-          {currentQty > 0 ? (
+          {!selectedVariant.inStock ? (
+            <span className="px-3 py-1.5 rounded-xl text-[11px] font-bold bg-[#F1E6DC]/60 text-[#6B5145] border border-[#F1E6DC] inline-block">
+              Out of Stock
+            </span>
+          ) : currentQty > 0 ? (
             <div className="flex items-center bg-[#D97A5B] text-white rounded-xl px-2 py-1 gap-2 shadow-xs">
               <button
                 onClick={handleDecrement}

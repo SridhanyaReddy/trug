@@ -1,11 +1,12 @@
 'use client';
 
-import React, { useState, Suspense } from 'react';
+import React, { useState, useEffect, Suspense } from 'react';
 import Image from 'next/image';
 
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useCart } from '@/context/CartContext';
+import ProductCard from '@/components/ProductCard';
 import RecurringModal from '@/components/RecurringModal';
 import { ProductVariant } from '@/types';
 import {
@@ -27,9 +28,15 @@ function ProductDetailContent() {
   const rawSlug = (params?.slug || '') as string;
   const decodedSlug = decodeURIComponent(rawSlug).trim();
 
-  const { getProductBySlug, addToCart, getVendorById, isLoadingDatabase } = useCart();
+  const { getProductBySlug, addToCart, getVendorById, isLoadingDatabase, products, trackProductView } = useCart();
 
   const product = getProductBySlug(decodedSlug) || getProductBySlug(rawSlug);
+
+  useEffect(() => {
+    if (product?.id) {
+      trackProductView(product.id);
+    }
+  }, [product?.id, trackProductView]);
 
   const [selectedVariant, setSelectedVariant] = useState<ProductVariant | null>(null);
   const [quantity, setQuantity] = useState<number>(1);
@@ -224,6 +231,24 @@ function ProductDetailContent() {
           </div>
         </div>
       </div>
+
+      {/* Related Products */}
+      {(() => {
+        const related = products
+          .filter((p) => p.id !== product.id && (p.category === product.category || p.vendorId === product.vendorId))
+          .slice(0, 4);
+        if (related.length === 0) return null;
+        return (
+          <section className="pt-8 border-t border-[#F1E6DC]">
+            <h3 className="text-xl font-black text-[#302B28] mb-5">Related Neighbourhood Essentials</h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+              {related.map((rel) => (
+                <ProductCard key={rel.id} product={rel} />
+              ))}
+            </div>
+          </section>
+        );
+      })()}
 
       {/* Subscription modal */}
       <RecurringModal

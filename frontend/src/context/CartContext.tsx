@@ -76,6 +76,16 @@ interface SharedAppContextType {
   // Loading state
   isLoadingDatabase: boolean;
 
+  // Wishlist, Recently Viewed & Search History
+  wishlistIds: string[];
+  toggleWishlist: (productId: string) => void;
+  isWishlisted: (productId: string) => boolean;
+  recentlyViewedIds: string[];
+  trackProductView: (productId: string) => void;
+  recentSearches: string[];
+  addRecentSearch: (query: string) => void;
+  clearRecentSearches: () => void;
+
   // Global Notification Toast
   toastMessage: string | null;
   showToast: (msg: string) => void;
@@ -510,6 +520,57 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     setRecurringOrders((prev) => prev.map((s) => (s.id === id ? { ...s, status: newStatus } : s)));
   }, []);
 
+  // Wishlist, Recently Viewed & Recent Searches (localStorage persisted)
+  const [wishlistIds, setWishlistIds] = useState<string[]>([]);
+  const [recentlyViewedIds, setRecentlyViewedIds] = useState<string[]>([]);
+  const [recentSearches, setRecentSearches] = useState<string[]>([]);
+
+  useEffect(() => {
+    try {
+      const savedWish = localStorage.getItem('trug_wishlist');
+      if (savedWish) setWishlistIds(JSON.parse(savedWish));
+      const savedViewed = localStorage.getItem('trug_recently_viewed');
+      if (savedViewed) setRecentlyViewedIds(JSON.parse(savedViewed));
+      const savedSearches = localStorage.getItem('trug_recent_searches');
+      if (savedSearches) setRecentSearches(JSON.parse(savedSearches));
+    } catch {}
+  }, []);
+
+  const toggleWishlist = useCallback((productId: string) => {
+    setWishlistIds((prev) => {
+      const exists = prev.includes(productId);
+      const next = exists ? prev.filter((id) => id !== productId) : [productId, ...prev];
+      try { localStorage.setItem('trug_wishlist', JSON.stringify(next)); } catch {}
+      showToast(exists ? 'Removed from saved items' : 'Saved to your favourites');
+      return next;
+    });
+  }, [showToast]);
+
+  const isWishlisted = useCallback((productId: string) => wishlistIds.includes(productId), [wishlistIds]);
+
+  const trackProductView = useCallback((productId: string) => {
+    setRecentlyViewedIds((prev) => {
+      const next = [productId, ...prev.filter((id) => id !== productId)].slice(0, 12);
+      try { localStorage.setItem('trug_recently_viewed', JSON.stringify(next)); } catch {}
+      return next;
+    });
+  }, []);
+
+  const addRecentSearch = useCallback((query: string) => {
+    const clean = query.trim();
+    if (!clean) return;
+    setRecentSearches((prev) => {
+      const next = [clean, ...prev.filter((q) => q.toLowerCase() !== clean.toLowerCase())].slice(0, 6);
+      try { localStorage.setItem('trug_recent_searches', JSON.stringify(next)); } catch {}
+      return next;
+    });
+  }, []);
+
+  const clearRecentSearches = useCallback(() => {
+    setRecentSearches([]);
+    try { localStorage.removeItem('trug_recent_searches'); } catch {}
+  }, []);
+
   return (
     <CartContext.Provider
       value={{
@@ -552,6 +613,14 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         deleteAddress,
         setDefaultAddress,
         isLoadingDatabase,
+        wishlistIds,
+        toggleWishlist,
+        isWishlisted,
+        recentlyViewedIds,
+        trackProductView,
+        recentSearches,
+        addRecentSearch,
+        clearRecentSearches,
         toastMessage,
         showToast,
       }}
