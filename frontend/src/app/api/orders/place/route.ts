@@ -5,7 +5,24 @@ import crypto from 'crypto';
 export async function POST(req: Request) {
   try {
     const body = await req.json();
-    const { items, deliveryAddress, phone, paymentMethod = 'cod' } = body;
+    const { items, deliveryAddress, phone, paymentMethod = 'cod', idempotencyKey } = body;
+
+    if (idempotencyKey && typeof idempotencyKey === 'string') {
+      const safeKey = idempotencyKey.replace(/[^a-zA-Z0-9-]/g, '');
+      if (safeKey) {
+        const existingRes = await executeTrugSql(
+          `SELECT id, order_number, status, total_paise FROM trug.orders WHERE checkout_key = '${safeKey}' LIMIT 1;`
+        );
+        if (existingRes.length > 0) {
+          return NextResponse.json({
+            success: true,
+            duplicatePrevented: true,
+            orderId: existingRes[0].id,
+            orderNumber: existingRes[0].order_number,
+          });
+        }
+      }
+    }
 
     if (!items || !Array.isArray(items) || items.length === 0) {
       return NextResponse.json({ success: false, error: 'Your basket is empty.' }, { status: 400 });
@@ -52,16 +69,33 @@ export async function POST(req: Request) {
     const slotStartsAt = slots[0]?.starts_at || new Date(Date.now() + 3600000).toISOString();
     const slotEndsAt = slots[0]?.ends_at || new Date(Date.now() + 7200000).toISOString();
 
-    // 4. Calculate Subtotal & Total
+    // 4. Server-side Price Verification & Subtotal Calculation
+    const skuIds = items
+      .map((item: any) => item.product?.id || item.productId)
+      .filter((id: any) => typeof id === 'string' && /^[0-9a-fA-F-]+$/.test(id));
+
+    const dbPriceMap = new Map<string, number>();
+    if (skuIds.length > 0) {
+      const priceSql = `SELECT id, price_paise FROM trug.location_skus WHERE id IN (${skuIds.map((id: string) => `'${id}'`).join(',')});`;
+      const priceRows = await executeTrugSql(priceSql);
+      priceRows.forEach((row: any) => {
+        if (typeof row.price_paise === 'number' && row.price_paise > 0) {
+          dbPriceMap.set(row.id, row.price_paise);
+        }
+      });
+    }
+
     let subtotalPaise = 0;
     const parsedItems = items.map((item: any) => {
-      const pricePaise = Math.round((item.variant?.price || item.price || 0) * 100);
-      const qty = item.quantity || 1;
+      const skuId = item.product?.id || item.productId || '49bfb3cc-5013-4945-9000-030000000003';
+      const serverPricePaise = dbPriceMap.get(skuId);
+      const pricePaise = serverPricePaise ?? Math.round((item.variant?.price || item.price || 0) * 100);
+      const qty = Math.max(1, Math.min(50, Number(item.quantity) || 1));
       const lineTotalPaise = pricePaise * qty;
       subtotalPaise += lineTotalPaise;
 
       return {
-        sku_id: item.product?.id || item.productId || '49bfb3cc-5013-4945-9000-030000000003',
+        sku_id: skuId,
         sku_name: item.product?.name || item.name || 'Produce Item',
         unit: item.product?.unit || 'pack',
         pack_size: item.product?.pack_size || 1,
@@ -83,7 +117,9 @@ export async function POST(req: Request) {
 
     // 6. UUIDs and Hashes
     const orderId = crypto.randomUUID();
-    const checkoutKey = crypto.randomUUID();
+    const checkoutKey = (idempotencyKey && typeof idempotencyKey === 'string')
+      ? idempotencyKey.replace(/[^a-zA-Z0-9-]/g, '') || crypto.randomUUID()
+      : crypto.randomUUID();
     const checkoutFingerprintHex = '\\x' + crypto.randomBytes(16).toString('hex');
     const expiresAt = new Date(Date.now() + 86400000).toISOString(); // 24h
 
