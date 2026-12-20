@@ -90,12 +90,12 @@ export async function GET(req: Request) {
     }
 
     if (action === 'search' && q) {
-      // Forward search location
-      try {
+      // Forward search location with India bias and Hyderabad fallback
+      const queryNominatim = async (searchText: string) => {
         const searchRes = await fetch(
           `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(
-            q
-          )}&limit=5&addressdetails=1`,
+            searchText
+          )}&countrycodes=in&limit=5&addressdetails=1`,
           {
             headers: {
               'User-Agent': 'TRUG-Hyperlocal-Store-App/1.0 (support@withtrug.com)',
@@ -104,33 +104,35 @@ export async function GET(req: Request) {
             },
           }
         );
+        if (!searchRes.ok) return [];
+        const data = await searchRes.json();
+        return Array.isArray(data) ? data : [];
+      };
 
-        if (searchRes.ok) {
-          const results = await searchRes.json();
-          if (Array.isArray(results) && results.length > 0) {
-            return NextResponse.json({
-              success: true,
-              results: results.map((r: any) => ({
-                display: r.display_name,
-                lat: parseFloat(r.lat),
-                lng: parseFloat(r.lon),
-              })),
-            });
-          }
+      try {
+        let results = await queryNominatim(q);
+        if (results.length === 0 && !q.toLowerCase().includes('hyderabad')) {
+          results = await queryNominatim(`${q}, Hyderabad, Telangana`);
+        }
+
+        if (results.length > 0) {
+          return NextResponse.json({
+            success: true,
+            results: results.map((r: any) => ({
+              display: r.display_name,
+              lat: parseFloat(r.lat),
+              lng: parseFloat(r.lon),
+            })),
+          });
         }
       } catch (err) {
         console.warn('Nominatim search failed:', err);
       }
 
       return NextResponse.json({
-        success: true,
-        results: [
-          {
-            display: q,
-            lat: 17.4319,
-            lng: 78.4073,
-          },
-        ],
+        success: false,
+        results: [],
+        error: `No exact map match found for "${q}". Try searching a nearby road or landmark.`,
       });
     }
 
