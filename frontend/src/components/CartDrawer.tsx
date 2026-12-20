@@ -49,6 +49,11 @@ export default function CartDrawer({ isOpen, onClose, onOpenAuth }: CartDrawerPr
   const [paymentMethod, setPaymentMethod] = useState<'cod' | 'upi' | 'wallet'>('cod');
   const [deliverySlot, setDeliverySlot] = useState<string>('instant');
   const [walletBalance, setWalletBalance] = useState<number>(150);
+  const [couponInput, setCouponInput] = useState('');
+  const [appliedCoupon, setAppliedCoupon] = useState<string | null>(null);
+  const [couponDiscount, setCouponDiscount] = useState(0);
+  const [couponError, setCouponError] = useState<string | null>(null);
+  const [isApplyingCoupon, setIsApplyingCoupon] = useState(false);
   const [showAddAddressModal, setShowAddAddressModal] = useState<boolean>(false);
   const [flatNumber, setFlatNumber] = useState('');
   const [landmark, setLandmark] = useState('');
@@ -94,7 +99,35 @@ export default function CartDrawer({ isOpen, onClose, onOpenAuth }: CartDrawerPr
   const itemTotal = cartItems.reduce((sum, item) => sum + item.variant.price * item.quantity, 0);
   const deliveryFee = 0; // TRUG Special Feature: Zero Delivery Fee Always
   const platformFee = 0; // Zero hidden fees
-  const grandTotal = itemTotal;
+  const grandTotal = Math.max(0, itemTotal - couponDiscount);
+
+  const handleApplyCoupon = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!couponInput.trim()) return;
+    setIsApplyingCoupon(true);
+    setCouponError(null);
+    try {
+      const res = await fetch('/api/coupons/validate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code: couponInput.trim(), subtotal: itemTotal }),
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setAppliedCoupon(data.code);
+        setCouponDiscount(data.discount);
+        showToast(`Coupon ${data.code} applied! Saved ₹${data.discount}`);
+      } else {
+        setAppliedCoupon(null);
+        setCouponDiscount(0);
+        setCouponError(data.error || 'Invalid coupon');
+      }
+    } catch {
+      setCouponError('Unable to validate coupon right now.');
+    } finally {
+      setIsApplyingCoupon(false);
+    }
+  };
 
   const selectedAddress = addresses.find((a) => a.id === selectedAddressId) || addresses[0] || null;
 
@@ -536,12 +569,59 @@ export default function CartDrawer({ isOpen, onClose, onOpenAuth }: CartDrawerPr
                       </div>
                     </div>
 
+                    {/* Coupon Code */}
+                    <div className="bg-white p-3.5 rounded-2xl border border-[#F1E6DC] space-y-2 shadow-xs">
+                      <form onSubmit={handleApplyCoupon} className="flex gap-2">
+                        <input
+                          type="text"
+                          value={couponInput}
+                          onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
+                          placeholder="Promo code (e.g. TRUG10, FRESH50)"
+                          className="flex-1 px-3 py-2 bg-[#FAF5F0] text-xs font-semibold text-[#302B28] rounded-xl border border-[#F1E6DC] focus:outline-none focus:border-[#D97A5B]"
+                        />
+                        {appliedCoupon ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAppliedCoupon(null);
+                              setCouponDiscount(0);
+                              setCouponInput('');
+                              setCouponError(null);
+                            }}
+                            className="px-3 py-2 rounded-xl text-xs font-bold text-red-600 bg-red-50 hover:bg-red-100 cursor-pointer"
+                          >
+                            Remove
+                          </button>
+                        ) : (
+                          <button
+                            type="submit"
+                            disabled={isApplyingCoupon || !couponInput.trim()}
+                            className="px-4 py-2 rounded-xl text-xs font-bold bg-[#302B28] text-white hover:bg-[#D97A5B] disabled:opacity-50 transition cursor-pointer"
+                          >
+                            {isApplyingCoupon ? '...' : 'Apply'}
+                          </button>
+                        )}
+                      </form>
+                      {couponError && <p className="text-[11px] font-semibold text-red-600">{couponError}</p>}
+                      {appliedCoupon && (
+                        <p className="text-[11px] font-bold text-emerald-700">
+                          {appliedCoupon} applied — ₹{couponDiscount} saved!
+                        </p>
+                      )}
+                    </div>
+
                     {/* Bill Summary */}
                     <div className="bg-white p-4 rounded-2xl border border-[#F1E6DC] space-y-2 shadow-xs text-xs">
                       <div className="flex justify-between text-[#6B5145]">
                         <span>Item Total</span>
                         <span className="font-semibold text-[#302B28]">₹{itemTotal}</span>
                       </div>
+                      {couponDiscount > 0 && (
+                        <div className="flex justify-between text-emerald-700 font-semibold">
+                          <span>Coupon Discount ({appliedCoupon})</span>
+                          <span>-₹{couponDiscount}</span>
+                        </div>
+                      )}
                       <div className="flex justify-between text-[#6B5145] items-center">
                         <span className="flex items-center gap-1.5 font-medium">
                           Delivery Partner Fee
