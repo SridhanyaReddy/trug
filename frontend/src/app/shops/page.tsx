@@ -70,7 +70,7 @@ function ShopsContent() {
             Live Partner Storefronts
           </h1>
           <p className="text-xs sm:text-sm text-[#6B5145] mt-1">
-            Displaying live merchant profiles directly from Supabase `partner_profiles`.
+            Verified neighbourhood stores, organic grocers, and daily essentials partners near you.
           </p>
         </div>
 
