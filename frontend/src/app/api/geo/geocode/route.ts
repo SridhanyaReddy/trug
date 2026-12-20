@@ -15,7 +15,7 @@ export async function GET(req: Request) {
       // 1. Query Nominatim with official compliant User-Agent headers
       try {
         const osmRes = await fetch(
-          `https://nominatim.openstreetmap.org/reverse?format=json&lat=${latitude}&lon=${longitude}&addressdetails=1`,
+          `https://nominatim.openstreetmap.org/reverse?format=json&lat=${latitude}&lon=${longitude}&zoom=18&addressdetails=1`,
           {
             headers: {
               'User-Agent': 'TRUG-Hyperlocal-Store-App/1.0 (support@withtrug.com)',

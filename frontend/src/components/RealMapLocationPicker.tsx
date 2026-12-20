@@ -135,19 +135,26 @@ export default function RealMapLocationPicker({
       (pos) => {
         const currentLat = pos.coords.latitude;
         const currentLng = pos.coords.longitude;
+        const accuracyMeters = pos.coords.accuracy ? Math.round(pos.coords.accuracy) : null;
         setLat(currentLat);
         setLng(currentLng);
         setIsDetecting(false);
-        setStatusMessage('Exact GPS coordinates detected!');
+        setStatusMessage(
+          accuracyMeters
+            ? `Exact GPS detected (±${accuracyMeters}m accuracy)!`
+            : 'Exact GPS coordinates detected!'
+        );
         reverseGeocode(currentLat, currentLng);
       },
       (err) => {
         if (err.code === 1) {
-          setStatusMessage('Browser location blocked. Click the lock icon in URL bar to Allow GPS.');
+          setIsDetecting(false);
+          setStatusMessage('Location permission denied in browser. Click the lock icon in the address bar to Allow Location, or drag the pin.');
+          return;
         }
         fallbackToIp();
       },
-      { enableHighAccuracy: true, timeout: 8000, maximumAge: 0 }
+      { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 }
     );
   };
 
