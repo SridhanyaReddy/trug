@@ -1,0 +1,125 @@
+--- a/tmp/website-combined.mjs
++++ b/tmp/website-combined.mjs
+@@ -35,5 +35,5 @@
+   return {db, cfg, status, url, local};
+ }
+-const hosted = process.argv.includes('--hosted');
++const hosted=false;
+ const awsGateway=process.argv.includes('--aws-gateway');
+ if(awsGateway && !hosted)throw Error('AWS checkout requires the isolated hosted project');
+@@ -70,4 +70,5 @@
+     return { client, id:result.data.user.id, token:result.data.session.access_token,dropNextResponse:name=>{dropResponse=name} };
+   }
++  if(n===1){const {access_token,refresh_token}=globalThis.buyerSession;const {data,error}=await client.auth.setSession({access_token,refresh_token});if(error)throw error;return {client,id:data.user.id,token:access_token,dropNextResponse:name=>{dropResponse=name}}}
+   const sent = await client.auth.signInWithOtp({ phone: '+' + phone });
+   if (sent.error) throw Error('Test phone login ' + sent.error.code);
+@@ -95,7 +96,7 @@
+ const sql = async (q, params = []) => (await db.query(q, params)).rows;
+ const row = async (q, params) => (await sql(q, params))[0];
+-const openClients = [];
++const openClients = [];assert.equal((await row('select max(version) as v from supabase_migrations.schema_migrations')).v,'20261228010000');
+ try {
+-  assert.equal((await row('select count(*)::int as n from supabase_migrations.schema_migrations')).n, hosted ? 109 : 106);
++  assert.equal((await row('select count(*)::int as n from supabase_migrations.schema_migrations')).n, 109);
+   assert.equal(
+     (await row('select count(*)::int as n from auth.users where phone is null or phone !~ $1', [
+@@ -104,4 +105,22 @@
+     0,
+   );
++const {chromium}=createRequire(import.meta.url)('./web-check/node_modules/playwright-core')
++const browser=await chromium.launch({channel:'chrome'})
++globalThis.testBrowser=browser
++const p=await browser.newPage({viewport:{width:390,height:844}})
++p.setDefaultTimeout(14000)
++await p.route('**/*',r=>['http://127.0.0.1:3082','http://127.0.0.1:60321'].includes(new URL(r.request().url()).origin)&&!r.request().url().endsWith('trug-razorpay/checkout')?r.continue():r.abort())
++p.on('pageerror',e=>console.log('Error',e.message.slice(0,90)))
++p.on('response',r=>{if(r.status()>=400)console.log('Error',r.status(),new URL(r.url()).pathname.slice(-32))})
++await p.goto('http://127.0.0.1:3082/')
++const d=p.locator('dialog'),close=()=>d.getByLabel('Close',{exact:true}).click()
++await p.getByLabel('Account',{exact:true}).click()
++await d.locator('[name=phone]').fill('8000099001')
++await d.getByText('Send code').click()
++await d.locator('[name=otp]').fill(cfg.match(/^918000099001 = "(\d{6})"/m)[1])
++await d.getByText('Verify code').click()
++await d.getByText('Sign out').waitFor()
++await close()
++globalThis.buyerSession=await p.evaluate(()=>JSON.parse(localStorage.getItem(Object.keys(localStorage).find(k=>k.endsWith('-auth-token')))))
+   const [buyer, manager, rider, other, admin] = await Promise.all([1, 2, 3, 4, 5].map(login));
+   openClients.push(manager.client, rider.client);
+@@ -113,5 +132,5 @@
+   const statements = [];
+   const fixture = (text, values) => statements.push([text, values]);
+-  fixture('insert into trug.cities(id,slug,name) values($1,$2,$3)', [city, 'stage-' + city, 'Staging City']);
++  await sql("update trug.cities set slug='stage-'||id::text where slug='stage-web-market' and name='Staging City'");fixture('insert into trug.cities(id,slug,name) values($1,$2,$3)', [city, 'stage-web-market', 'Staging City']);
+   fixture("insert into trug.vendors(id,name,active) values($1,'Staging Grocer',true)", [vendor]);
+   fixture(
+@@ -221,5 +240,19 @@
+     received.clear();
+   }
+-  const checkout = async () => {
++  await call(buyer,'save_customer_address',{p_id:uuid(),p_label:'Website',p_recipient:'Test Buyer',p_phone:'+918000099001',p_address:'Fixture Road',p_locality:'Test area',p_postcode:'500033',p_latitude:17.4685,p_longitude:78.3578,p_landmark:'',p_instructions:'',p_default:false})
++await p.locator('.location').click()
++await d.locator('[name=pin]').fill('500033')
++await d.locator('form button').click()
++await p.locator('article .add').first().click()
++await p.locator('.bar .solid').click()
++await d.getByText('Continue to checkout').click()
++await p.waitForTimeout(1200)
++console.log('PASS web login & cart', (await d.innerText()).slice(0,190).replaceAll('\n',' '))
++await d.getByLabel('Saved address').selectOption({index:1})
++await d.getByLabel('Delivery time').selectOption(slot)
++await d.locator('input[type=number]').fill('7')
++let firstWeb=true
++
++const checkout = async () => {
+     const args = {
+       p_location: shop,
+@@ -244,5 +277,14 @@
+     };
+     let id;
+-    if(awsGateway){
++    if(firstWeb){
++firstWeb=false
++const response=p.waitForResponse(r=>r.url().endsWith('/rpc/place_pinned_checkout'))
++await d.getByText('Place order',{exact:false}).click()
++const placed=await response
++if(!placed.ok())throw Error('web checkout '+(await placed.json()).message)
++id=(await placed.json()).id
++Object.assign(args,placed.request().postDataJSON())
++console.log('PASS web order submitted, simulated payment starts')
++}else if(awsGateway){
+       const endpoint='https://3bxqtbfmfg.execute-api.ap-south-1.amazonaws.com/staging/checkout';
+       const post=async body=>{
+@@ -416,5 +458,9 @@
+     );
+     assert.equal((await call(buyer, 'tracking_context', order)).phase, 'arrived');
+-    const handover = { ...order, p_cash: null };
++    await d.locator('.record button').first().click()
++await d.getByText('Receipt',{exact:true}).waitFor()
++await d.locator('.map').waitFor()
++console.log('PASS browser rider position')
++const handover = { ...order, p_cash: null };
+     await assert.rejects(call(rider, 'complete_rider_handover', handover), /trug_handover_photo_required/);
+     const code = await call(buyer, 'customer_handover_code', order);
+@@ -436,5 +482,7 @@
+     assert.equal((await row("select count(*)::int n from trug.stock_movements where order_id=$1 and kind='dispatch'", [id])).n, 1);
+     console.log('PASS lost acknowledgements after checkout, pickup and delivery, safe retries');
+-    const delivered = await call(buyer, 'get_order', order);
++    await d.locator('h3').filter({hasText:'delivered'}).waitFor()
++console.log('PASS browser delivery update')
++const delivered = await call(buyer, 'get_order', order);
+     assert.equal(delivered.status, 'delivered');
+     assert.equal(delivered.seller_snapshot.outlet_name, 'Phase 1 Market');
+@@ -554,8 +602,10 @@
+       console.log('Closed undeliverable test notifications without sending', expired);
+     }
+-    console.log('PASS pg_net to deployed worker, three full refunds, support status and no duplicate refunds');
++    await d.getByText('Refund confirmed').waitFor({timeout:25000})
++console.log('PASS website refund status')
++console.log('PASS pg_net to deployed worker, three full refunds, support status and no duplicate refunds');
+   }
+ } finally {
+-  for (const client of openClients) await client.removeAllChannels();
++  await globalThis.testBrowser?.close();for (const client of openClients) await client.removeAllChannels();
+   await db.end();
+ }

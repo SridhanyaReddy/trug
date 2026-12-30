@@ -1,0 +1,42 @@
+const {chromium}=require('../../../trug/tmp/web-check/node_modules/playwright-core'),assert=require('node:assert/strict')
+;(async()=>{
+const browser=await chromium.launch({channel:'chrome'})
+try{
+for(const width of [1440,390,320]){
+const p=await browser.newPage({viewport:{width,height:850}})
+p.setDefaultTimeout(10000)
+const errors=[]
+p.on('pageerror',e=>errors.push(e.message))
+const url='http://127.0.0.1:3078'
+await p.goto(url);await p.waitForSelector('article')
+assert.equal(await p.evaluate(()=>document.body.scrollWidth),width)
+await p.locator('.categoryTiles a').first().click()
+await p.waitForURL('**/categories/*')
+await p.locator('article:visible .name').first().click()
+await p.waitForURL('**/product/*')
+await p.locator('.productInfo:visible .add').click()
+await p.getByText('View bag',{exact:true}).click()
+await p.waitForURL('**/bag')
+await p.reload();await p.waitForSelector('.line')
+await p.locator('.drawer:visible .solid').click()
+await p.waitForURL('**/checkout');await p.waitForSelector('[name=phone]')
+await p.goBack();await p.waitForSelector('.line')
+await p.locator('.search:visible input').fill('milk')
+await p.locator('.search:visible input').press('Enter')
+await p.waitForURL('**/search?q=milk');await p.waitForSelector('article')
+assert.equal(await p.locator('article:visible').count(),1)
+assert.deepEqual(errors,[])
+console.log('PASS',width,'category, product, bag, checkout login, back, reload, search')
+if(width===390){
+for(const path of ['shop','categories','collections','shops','deals','saved','location','account','support','orders','wallet','notifications','subscriptions','addresses']){
+const r=await p.goto(url+'/'+path);assert.equal(r.status(),200)
+await p.waitForSelector('main h1');await p.waitForTimeout(340)
+assert.equal(await p.evaluate(()=>document.body.scrollWidth),width,path)
+}
+assert.deepEqual(errors,[])
+console.log('PASS direct links and mobile widths')
+}
+await p.close()
+}
+}finally{await browser.close()}
+})()
